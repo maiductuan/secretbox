@@ -1,6 +1,6 @@
 # SecretBox
 
-A small local secret manager for macOS. Secrets are stored (encrypted) in the Keychain and can be collected automatically from your `.env` files. Native app plus CLI, no third-party dependencies.
+A small local secret manager for macOS. Secrets are stored (encrypted) in the Keychain and can be collected automatically from your `.env` files. Native Swift app plus an optional Python CLI, no third-party dependencies.
 
 ## macOS app
 
@@ -15,9 +15,11 @@ This builds `SecretBox.app`. Drag it into `Applications` and open it. You get a 
 - Copied values are cleared from the clipboard after 30 seconds.
 - **Open at Login** is in the menu bar menu (off by default).
 
-Requires macOS 13 or later and Python 3 (`/usr/bin/python3` is available once the Command Line Tools are installed). The app is only ad-hoc signed, so macOS will block a copy built on another machine; build it on the machine where you use it.
+Requires macOS 13 or later; the app talks to the Keychain directly and does not need Python. It is only ad-hoc signed, so macOS will block a copy built on another machine; build it on the machine where you use it. For the same reason macOS may ask you to allow Keychain access again after a rebuild.
 
 ## Command line
+
+The CLI needs Python 3. It shares secret names with the app; because the two are separate programs, macOS may ask for permission when one reads a secret the other created.
 
 ```bash
 python3 secretbox.py watch ~/code

@@ -1,43 +1,12 @@
-// SecretBox: menu bar and window app; the core is secretbox.py, bundled in Resources.
+// SecretBox: menu bar and window app. Storage and .env collection live in core.swift.
 import AppKit
 import ServiceManagement
 import SwiftUI
 
-let python = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
-    .first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/usr/bin/python3"
-let script = Bundle.main.path(forResource: "secretbox", ofType: "py") ?? ""
-
-func makeProcess(_ args: [String]) -> Process {
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: python)
-    p.arguments = [script] + args
-    var env = ProcessInfo.processInfo.environment
-    env["PYTHONUTF8"] = "1"  // GUI apps have no locale; keep non-ASCII text intact
-    env["PYTHONUNBUFFERED"] = "1"
-    env["PYTHONDONTWRITEBYTECODE"] = "1"  // never write into the signed bundle
-    p.environment = env
-    return p
-}
-
-func runTool(_ args: [String], input: String? = nil) -> (ok: Bool, out: String, err: String) {
-    let p = makeProcess(args)
-    let out = Pipe(), err = Pipe(), stdin = Pipe()
-    p.standardOutput = out
-    p.standardError = err
-    p.standardInput = stdin
-    do { try p.run() } catch { return (false, "", error.localizedDescription) }
-    if let input = input { stdin.fileHandleForWriting.write(Data(input.utf8)) }
-    try? stdin.fileHandleForWriting.close()
-    let o = out.fileHandleForReading.readDataToEndOfFile()
-    let e = err.fileHandleForReading.readDataToEndOfFile()
-    p.waitUntilExit()
-    return (p.terminationStatus == 0, String(decoding: o, as: UTF8.self), String(decoding: e, as: UTF8.self))
-}
-
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let defaults = UserDefaults.standard
-    var watcher: Process?
+    var watcher: Watcher?
     let store = Store()
     var window: NSWindow?
     var lastLog = "" { didSet { store.lastLog = lastLog } }
@@ -90,8 +59,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
 
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
 
-    func applicationWillTerminate(_ n: Notification) { watcher?.terminate() }
-
     // Without an Edit menu, ⌘V does not work in text fields.
     func installEditMenu() {
         let edit = NSMenu(title: "Edit")
@@ -115,30 +82,22 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
     // MARK: folder watching
 
     func startWatching() {
-        watcher?.terminate()
         watcher = nil
         store.folder = folder
         store.running = false
         guard let dir = folder else { return }
-        let p = makeProcess(["watch", dir, "--interval", "10", "--exit-with-parent"])
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = pipe
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil; return }
-            let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
-            if let last = lines.last {
-                DispatchQueue.main.async {
-                    self?.lastLog = last.trimmingCharacters(in: .whitespaces)
-                    if self?.window?.isVisible == true { self?.store.reload() }
-                }
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dir, isDirectory: &isFolder), isFolder.boolValue else {
+            lastLog = "Folder not found"
+            return
+        }
+        watcher = Watcher(folder: dir, interval: 10) { [weak self] line in
+            DispatchQueue.main.async {
+                self?.lastLog = line
+                if self?.window?.isVisible == true { self?.store.reload() }
             }
         }
-        p.terminationHandler = { [weak self] dead in
-            DispatchQueue.main.async { if self?.watcher === dead { self?.store.running = false } }
-        }
-        do { try p.run(); watcher = p; store.running = true } catch { alert("Could not run Python", error.localizedDescription) }
+        store.running = true
     }
 
     // MARK: menu
@@ -154,10 +113,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         menu.removeAllItems()
         _ = add(menu, "Open SecretBox", #selector(showWindow))
         menu.addItem(.separator())
-        let result = runTool(["list"])
-        let names = result.out.split(separator: "\n").map(String.init)
-        if !result.ok {
-            _ = add(menu, "Error: cannot read the list (Python 3 required)", nil)
+        let listed = try? listSecrets()
+        let names = listed ?? []
+        if listed == nil {
+            _ = add(menu, "Error: cannot read the list", nil)
         } else if names.isEmpty {
             _ = add(menu, "No secrets yet", nil)
         } else {
@@ -182,7 +141,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         _ = add(menu, folder == nil ? "Choose a Folder to Auto-Save…" : "Change Watched Folder…",
                 #selector(chooseFolder))
         if let dir = folder {
-            let running = watcher?.isRunning == true
+            let running = watcher != nil
             _ = add(menu, "\(running ? "Watching" : "STOPPED"): \((dir as NSString).abbreviatingWithTildeInPath)", nil)
             if !lastLog.isEmpty { _ = add(menu, String(lastLog.prefix(80)), nil) }
             _ = add(menu, "Stop Watching", #selector(stopWatching))
@@ -213,17 +172,24 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
 
     @objc func addFromMenu() { addSecret(prefix: nil) }
 
+    /// Reads a value, showing an alert if that fails.
+    func value(of name: String) -> String? {
+        do {
+            if let value = try readSecret(name) { return value }
+            alert("Could not read the secret", "No secret named \(name)")
+        } catch {
+            alert("Could not read the secret", error.localizedDescription)
+        }
+        return nil
+    }
+
     func toggleReveal(_ name: String) {
         if store.revealed.removeValue(forKey: name) != nil { return }
-        let r = runTool(["get", name])
-        if !r.ok { return alert("Could not read the secret", r.err) }
-        store.revealed[name] = String(r.out.dropLast())
+        store.revealed[name] = value(of: name)
     }
 
     func copy(_ name: String) {
-        let r = runTool(["get", name])
-        if !r.ok { return alert("Could not read the secret", r.err) }
-        let value = String(r.out.dropLast())  // drop the newline added by print
+        guard let value = value(of: name) else { return }
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(value, forType: .string)
@@ -247,8 +213,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         a.addButton(withTitle: "Cancel")
         a.addButton(withTitle: "Delete")
         if a.runModal() == .alertSecondButtonReturn {
-            let r = runTool(["rm", name])
-            if !r.ok { alert("Could not delete", r.err) }
+            do { try deleteSecret(name) } catch { alert("Could not delete", error.localizedDescription) }
             store.reload()
         }
     }
@@ -271,10 +236,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         store.selected = name
     }
 
-    func validPath(_ path: String) -> Bool {
-        path.range(of: "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$", options: .regularExpression) != nil
-    }
-
     func editSecret(_ name: String) {
         addSecret(prefix: projectOf(name), editing: name)
     }
@@ -285,9 +246,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         store.reload()
         var current = ""
         if let old = old {
-            let r = runTool(["get", old])
-            if !r.ok { return alert("Could not read the secret", r.err) }
-            current = String(r.out.dropLast())
+            guard let found = value(of: old) else { return }
+            current = found
         }
         let a = NSAlert()
         a.messageText = old == nil ? "Add Secret" : "Edit \(old!)"
@@ -334,12 +294,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
                 c.addButton(withTitle: "Overwrite")
                 if c.runModal() != .alertSecondButtonReturn { continue }
             }
-            let r = runTool(["set", full], input: value.stringValue)
-            if !r.ok { alert("Could not save", r.err); continue }
+            do { try saveSecret(full, value.stringValue) } catch {
+                alert("Could not save", error.localizedDescription)
+                continue
+            }
             // Rename or move: delete the old entry only after the new one is saved.
             if let old = old, old != full {
-                let d = runTool(["rm", old])
-                if !d.ok { alert("Saved \(full) but could not delete \(old)", d.err) }
+                do { try deleteSecret(old) } catch {
+                    alert("Saved \(full) but could not delete \(old)", error.localizedDescription)
+                }
             }
             store.reload()
             store.selected = folderName.isEmpty ? nil : folderName

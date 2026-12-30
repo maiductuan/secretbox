@@ -36,9 +36,13 @@ final class Store: ObservableObject {
     var projects: [String] { Set(names.map(projectOf)).union(folders).sorted() }
 
     func reload() {
-        let r = runTool(["list"])
-        names = r.out.split(separator: "\n").map(String.init)
-        error = r.ok ? "" : "Cannot read the list (Python 3 required). \(r.err)"
+        do {
+            names = try listSecrets()
+            error = ""
+        } catch let failure {
+            names = []
+            error = "Cannot read the list: \(failure.localizedDescription)"
+        }
         revealed = [:]  // values may have changed
     }
 }
