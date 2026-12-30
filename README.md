@@ -43,3 +43,7 @@ Tên secret có dạng `project/KEY`. Với `watch`, project là đường dẫn
 - Chương trình khác chạy dưới tài khoản của bạn cũng đọc được các secret này qua lệnh `security`.
 - `~/.secretbox/index.json` chứa tên secret, không chứa giá trị.
 - Giới hạn 2500 byte mỗi giá trị; chưa hỗ trợ giá trị nhiều dòng trong `.env`.
+
+## License
+
+[MIT](LICENSE)
