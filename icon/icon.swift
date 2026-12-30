@@ -1,4 +1,4 @@
-// Vẽ icon app (chìa khóa vàng trên nền tím) ra thư mục .iconset cho iconutil.
+// Draws the app icon (gold key on purple) into an .iconset folder for iconutil.
 import AppKit
 
 func rgb(_ hex: Int) -> NSColor {
@@ -6,12 +6,12 @@ func rgb(_ hex: Int) -> NSColor {
             blue: CGFloat(hex & 255) / 255, alpha: 1)
 }
 
-// Vẽ trên khung 1024x1024.
+// Drawn on a 1024x1024 canvas.
 func draw() {
     let tile = NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 185, yRadius: 185)
     NSGradient(colors: [rgb(0x9B4DE0), rgb(0x4B45D6), rgb(0x231F6B)])!.draw(in: tile, angle: -65)
 
-    // Vầng sáng nhẹ phía sau chìa khóa
+    // Soft glow behind the key
     rgb(0xFFFFFF).withAlphaComponent(0.10).setFill()
     NSBezierPath(ovalIn: NSRect(x: 232, y: 232, width: 560, height: 560)).fill()
 
@@ -20,7 +20,7 @@ func draw() {
     turn.rotate(byDegrees: 45)
     turn.concat()
 
-    // Đầu chìa (bên trái), thân và hai răng
+    // Bow (left), shaft and two teeth
     let key = NSBezierPath()
     key.appendOval(in: NSRect(x: -300, y: -150, width: 300, height: 300))
     key.appendRoundedRect(NSRect(x: -40, y: -45, width: 350, height: 90), xRadius: 30, yRadius: 30)
@@ -34,10 +34,10 @@ func draw() {
     shadow.shadowOffset = NSSize(width: 0, height: -18)
     shadow.set()
     rgb(0xFFC83D).setFill()
-    key.fill()  // fill theo non-zero nên các phần chồng nhau liền khối
+    key.fill()  // non-zero fill merges the overlapping parts
     NSGraphicsContext.restoreGraphicsState()
 
-    // Lỗ tròn ở đầu chìa
+    // Hole in the bow
     rgb(0x3F36A8).setFill()
     NSBezierPath(ovalIn: NSRect(x: -225, y: -55, width: 110, height: 110)).fill()
 }

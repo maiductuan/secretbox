@@ -1,12 +1,12 @@
 #!/bin/sh
-# Build SecretBox.app. Cần Xcode Command Line Tools: xcode-select --install
+# Build SecretBox.app. Requires Xcode Command Line Tools: xcode-select --install
 set -eu
 cd "$(dirname "$0")"
 APP=SecretBox.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-# Một số bản Command Line Tools còn sót file module.modulemap cũ, khai báo trùng với
-# bridging.modulemap. Che file cũ bằng overlay tạm, không sửa file hệ thống.
+# Some Command Line Tools installs keep a stale module.modulemap that redeclares
+# bridging.modulemap. Hide it with a temporary overlay; system files are not touched.
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 INC="$(xcode-select -p)/usr/include/swift"

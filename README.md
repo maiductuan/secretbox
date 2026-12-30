@@ -1,48 +1,49 @@
-# secretbox
+# SecretBox
 
-Tool local cho macOS: secret được lưu (mã hóa) trong Keychain, tự động nhặt từ các file `.env`. Chỉ cần Python 3, không cài thêm thư viện.
+A small local secret manager for macOS. Secrets are stored (encrypted) in the Keychain and can be collected automatically from your `.env` files. Native app plus CLI, no third-party dependencies.
 
-## App macOS
+## macOS app
 
 ```bash
 sh build.sh
 ```
 
-Lệnh trên tạo `SecretBox.app`. Kéo app vào `Applications` rồi mở, app hiện cửa sổ chính (xem theo thư mục, tạo thư mục, tìm, thêm, sửa, hiện, copy, xóa) và biểu tượng chìa khóa trên thanh menu. Đóng cửa sổ thì app vẫn chạy trên thanh menu:
+This builds `SecretBox.app`. Drag it into `Applications` and open it. You get a main window and a key icon in the menu bar; closing the window keeps the app running in the menu bar.
 
-- **Chọn thư mục để tự động lưu**: quét các file `.env` mỗi 10 giây.
-- Bấm vào tên secret để copy (clipboard tự xóa sau 30 giây). Giữ ⌥ để xóa.
-- **Thêm secret**, **Mở khi đăng nhập** (mặc định tắt).
+- Organize secrets into folders; search, add, edit, reveal, copy and delete them.
+- **Choose Folder** to auto-save: its `.env` files are scanned every 10 seconds.
+- Copied values are cleared from the clipboard after 30 seconds.
+- **Open at Login** is in the menu bar menu (off by default).
 
-App cần macOS 13 trở lên và Python 3 (`/usr/bin/python3` có sẵn khi đã cài Command Line Tools). App chỉ được ký tại chỗ, chép sang máy khác thì macOS sẽ chặn; hãy build lại trên máy đó.
+Requires macOS 13 or later and Python 3 (`/usr/bin/python3` is available once the Command Line Tools are installed). The app is only ad-hoc signed, so macOS will block a copy built on another machine; build it on the machine where you use it.
 
-## Dùng bằng dòng lệnh
+## Command line
 
 ```bash
 python3 secretbox.py watch ~/code
 ```
 
-Lệnh này lưu mọi biến trong `.env`, `.env.local`, ... và lưu lại mỗi khi file thay đổi. Để chạy được lâu dài thì giữ cửa sổ terminal mở. Thêm `--once` nếu chỉ muốn quét một lần.
+This saves every variable in `.env`, `.env.local`, ... and saves again whenever a file changes. Keep the terminal open to keep watching, or add `--once` to scan a single time.
 
-| Việc | Lệnh |
+| Task | Command |
 |---|---|
-| Lưu tay (không hiện khi gõ) | `python3 secretbox.py set myapp/API_KEY` |
-| Lấy ra / copy | `python3 secretbox.py get myapp/API_KEY -c` |
-| Xem danh sách tên | `python3 secretbox.py list` |
-| Xóa | `python3 secretbox.py rm myapp/API_KEY` |
-| Nhập một file | `python3 secretbox.py import path/.env -p myapp` |
-| Chạy app với secret làm biến môi trường | `python3 secretbox.py run myapp -- npm start` |
+| Save by hand (input is hidden) | `python3 secretbox.py set myapp/API_KEY` |
+| Read / copy | `python3 secretbox.py get myapp/API_KEY -c` |
+| List names | `python3 secretbox.py list` |
+| Delete | `python3 secretbox.py rm myapp/API_KEY` |
+| Import a file | `python3 secretbox.py import path/.env -p myapp` |
+| Run a command with secrets as environment variables | `python3 secretbox.py run myapp -- npm start` |
 
-Tên secret có dạng `project/KEY`. Với `watch`, project là đường dẫn thư mục tính từ thư mục được theo dõi, ví dụ `code/shop/api`.
+Secret names look like `folder/KEY`. With `watch`, the folder is the path relative to the watched directory, e.g. `code/shop/api`.
 
-## Cần biết
+## Good to know
 
-- `watch` lưu **tất cả** biến trong `.env`, kể cả biến không nhạy cảm như `PORT`.
-- Xóa một dòng trong `.env` không xóa secret đã lưu. Dùng `rm` để xóa.
-- File `.env` gốc vẫn còn dạng chữ thường trên đĩa; tool chỉ tạo bản lưu trong Keychain.
-- Chương trình khác chạy dưới tài khoản của bạn cũng đọc được các secret này qua lệnh `security`.
-- `~/.secretbox/index.json` chứa tên secret, không chứa giá trị.
-- Giới hạn 2500 byte mỗi giá trị; chưa hỗ trợ giá trị nhiều dòng trong `.env`.
+- `watch` saves **all** variables in `.env`, including harmless ones such as `PORT`.
+- Removing a line from `.env` does not delete the stored secret. Use `rm` or the app.
+- Your `.env` files stay in plain text on disk; SecretBox only keeps a copy in the Keychain.
+- Other programs running under your user account can also read these secrets through the `security` command.
+- `~/.secretbox/index.json` holds secret names, not values.
+- Values are limited to 2500 bytes; multi-line `.env` values are not supported.
 
 ## License
 

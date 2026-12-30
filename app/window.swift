@@ -1,15 +1,15 @@
-// Cửa sổ chính của SecretBox.
+// SecretBox main window.
 import SwiftUI
 
 func projectOf(_ name: String) -> String {
-    name.lastIndex(of: "/").map { String(name[..<$0]) } ?? "(khác)"
+    name.lastIndex(of: "/").map { String(name[..<$0]) } ?? "(other)"
 }
 
 func keyOf(_ name: String) -> String {
     String(name.split(separator: "/").last ?? "")
 }
 
-// Mỗi thư mục một màu, tính từ tên nên không đổi giữa các lần mở.
+// One color per folder, derived from its name so it stays stable across launches.
 func folderColor(_ project: String) -> Color {
     let palette: [Color] = [.indigo, .blue, .teal, .green, .orange, .pink, .purple, .red]
     return palette[project.unicodeScalars.reduce(0) { $0 + Int($1.value) } % palette.count]
@@ -26,9 +26,9 @@ final class Store: ObservableObject {
     @Published var running = false
     @Published var lastLog = ""
     @Published var revealed: [String: String] = [:]
-    @Published var selected: String?  // thư mục đang xem, nil = tất cả
-    @Published var copied: String?  // secret vừa copy, để hiện dấu tích
-    // Thư mục tạo tay. Cần lưu riêng vì thư mục rỗng không có secret nào đại diện.
+    @Published var selected: String?  // folder being viewed, nil = all
+    @Published var copied: String?  // just copied, to show a checkmark
+    // Folders created by hand, stored separately because an empty one has no secrets.
     @Published var folders = UserDefaults.standard.stringArray(forKey: "folders") ?? [] {
         didSet { UserDefaults.standard.set(folders, forKey: "folders") }
     }
@@ -38,8 +38,8 @@ final class Store: ObservableObject {
     func reload() {
         let r = runTool(["list"])
         names = r.out.split(separator: "\n").map(String.init)
-        error = r.ok ? "" : "Không đọc được danh sách (cần Python 3). \(r.err)"
-        revealed = [:]  // giá trị có thể đã đổi
+        error = r.ok ? "" : "Cannot read the list (Python 3 required). \(r.err)"
+        revealed = [:]  // values may have changed
     }
 }
 
@@ -100,14 +100,14 @@ struct SecretCard: View {
                 .foregroundColor(.secondary)
                 .frame(maxWidth: 200, alignment: .trailing)
             HStack(spacing: 2) {
-                IconButton(icon: store.revealed[name] == nil ? "eye" : "eye.slash", help: "Hiện / ẩn") {
+                IconButton(icon: store.revealed[name] == nil ? "eye" : "eye.slash", help: "Show / hide") {
                     app.toggleReveal(name)
                 }
                 IconButton(icon: store.copied == name ? "checkmark" : "doc.on.doc",
-                           help: "Copy (tự xóa sau 30 giây)",
+                           help: "Copy (cleared after 30 seconds)",
                            color: store.copied == name ? .green : .secondary) { app.copy(name) }
-                IconButton(icon: "pencil", help: "Sửa tên, thư mục, giá trị") { app.editSecret(name) }
-                IconButton(icon: "trash", help: "Xóa") { app.remove(name) }
+                IconButton(icon: "pencil", help: "Edit name, folder, value") { app.editSecret(name) }
+                IconButton(icon: "trash", help: "Delete") { app.remove(name) }
             }
         }
         .padding(.horizontal, 14)
@@ -143,7 +143,7 @@ struct MainView: View {
             }
             .background(Color(nsColor: .windowBackgroundColor))
         }
-        .ignoresSafeArea()  // nội dung tràn lên thanh tiêu đề trong suốt
+        .ignoresSafeArea()  // content extends under the transparent title bar
         .frame(minWidth: 700, minHeight: 440)
     }
 
@@ -154,21 +154,21 @@ struct MainView: View {
                 Text("SecretBox").font(.system(size: 16, weight: .bold))
             }
             .padding(.horizontal, 14)
-            .padding(.top, 44)  // chừa chỗ cho ba nút đỏ vàng xanh
+            .padding(.top, 44)  // leave room for the traffic light buttons
             .padding(.bottom, 16)
 
-            Text("THƯ MỤC")
+            Text("FOLDERS")
                 .font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary)
                 .padding(.horizontal, 18).padding(.bottom, 6)
             ScrollView {
                 VStack(spacing: 2) {
-                    projectRow("Tất cả", nil, store.names.count)
+                    projectRow("All", nil, store.names.count)
                     ForEach(store.projects, id: \.self) { p in
                         let count = store.names.filter { projectOf($0) == p }.count
                         projectRow(p, p, count)
                             .contextMenu {
                                 if count == 0 {
-                                    Button("Xóa thư mục rỗng") {
+                                    Button("Delete Empty Folder") {
                                         store.folders.removeAll { $0 == p }
                                         if store.selected == p { store.selected = nil }
                                     }
@@ -179,7 +179,7 @@ struct MainView: View {
                 .padding(.horizontal, 10)
             }
             Button { app.newFolder() } label: {
-                Label("Thư mục mới", systemImage: "folder.badge.plus")
+                Label("New Folder", systemImage: "folder.badge.plus")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -218,7 +218,7 @@ struct MainView: View {
         HStack(spacing: 10) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                TextField("Tìm secret…", text: $search).textFieldStyle(.plain)
+                TextField("Search secrets…", text: $search).textFieldStyle(.plain)
                 if !search.isEmpty {
                     Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain).foregroundColor(.secondary)
@@ -227,8 +227,8 @@ struct MainView: View {
             .padding(.horizontal, 11).padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 9).fill(Color(nsColor: .controlBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.1)))
-            IconButton(icon: "arrow.clockwise", help: "Tải lại") { store.reload() }
-            primaryButton("Thêm secret", "plus") { app.addSecret(prefix: store.selected) }
+            IconButton(icon: "arrow.clockwise", help: "Reload") { store.reload() }
+            primaryButton("Add Secret", "plus") { app.addSecret(prefix: store.selected) }
         }
         .padding(.horizontal, 18)
         .padding(.top, 36)
@@ -254,13 +254,13 @@ struct MainView: View {
         if visible.isEmpty {
             VStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 88, height: 88)
-                Text(search.isEmpty ? "Chưa có secret nào" : "Không tìm thấy")
+                Text(search.isEmpty ? "No secrets yet" : "No matches")
                     .font(.system(size: 17, weight: .semibold))
-                Text(search.isEmpty ? "Thêm tay, hoặc chọn thư mục code để tự lưu từ file .env."
-                                    : "Thử từ khóa khác.")
+                Text(search.isEmpty ? "Add one, or choose a code folder to auto-save from .env files."
+                                    : "Try another search.")
                     .foregroundColor(.secondary)
                 if search.isEmpty {
-                    primaryButton("Thêm secret", "plus") { app.addSecret(prefix: store.selected) }
+                    primaryButton("Add Secret", "plus") { app.addSecret(prefix: store.selected) }
                         .padding(.top, 6)
                 }
             }
@@ -282,21 +282,21 @@ struct MainView: View {
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 1) {
                 if let dir = store.folder {
-                    Text("\(store.running ? "Tự động lưu từ" : "Đã dừng"): \((dir as NSString).abbreviatingWithTildeInPath)")
+                    Text("\(store.running ? "Auto-saving from" : "Stopped"): \((dir as NSString).abbreviatingWithTildeInPath)")
                     if !store.lastLog.isEmpty {
                         Text(store.lastLog).font(.caption).foregroundColor(.secondary)
                     }
                 } else {
-                    Text("Tự động lưu từ file .env: đang tắt")
+                    Text("Auto-save from .env files: off")
                 }
             }
             .font(.system(size: 12))
             .lineLimit(1).truncationMode(.middle)
             Spacer()
             if store.folder != nil {
-                Button("Ngừng") { app.stopWatching() }
+                Button("Stop") { app.stopWatching() }
             }
-            Button("Chọn thư mục…") { app.chooseFolder() }
+            Button("Choose Folder…") { app.chooseFolder() }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.045)))

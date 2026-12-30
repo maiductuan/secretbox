@@ -1,4 +1,4 @@
-// SecretBox: app thanh menu, phần lõi là secretbox.py đóng gói kèm trong Resources.
+// SecretBox: menu bar and window app; the core is secretbox.py, bundled in Resources.
 import AppKit
 import ServiceManagement
 import SwiftUI
@@ -12,9 +12,9 @@ func makeProcess(_ args: [String]) -> Process {
     p.executableURL = URL(fileURLWithPath: python)
     p.arguments = [script] + args
     var env = ProcessInfo.processInfo.environment
-    env["PYTHONUTF8"] = "1"  // app GUI không có locale, tránh lỗi tiếng Việt
+    env["PYTHONUTF8"] = "1"  // GUI apps have no locale; keep non-ASCII text intact
     env["PYTHONUNBUFFERED"] = "1"
-    env["PYTHONDONTWRITEBYTECODE"] = "1"  // không ghi file vào trong bundle đã ký
+    env["PYTHONDONTWRITEBYTECODE"] = "1"  // never write into the signed bundle
     p.environment = env
     return p
 }
@@ -54,16 +54,16 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         item.menu = menu
         installEditMenu()
         startWatching()
-        // Tự mở cùng máy thì chỉ nằm trên thanh menu, không bật cửa sổ.
+        // When launched at login, stay in the menu bar without opening a window.
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
             == keyAELaunchedAsLogInItem
         if !atLogin { showWindow() }
     }
 
-    // MARK: cửa sổ
+    // MARK: window
 
-    // Bấm vào app trong Applications hoặc Dock khi đang chạy.
+    // Clicking the app in Applications or the Dock while it is running.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         showWindow()
         return false
@@ -82,7 +82,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
             w.center()
             window = w
         }
-        NSApp.setActivationPolicy(.regular)  // hiện icon trên Dock khi có cửa sổ
+        NSApp.setActivationPolicy(.regular)  // show a Dock icon while the window is open
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         store.reload()
@@ -92,7 +92,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
 
     func applicationWillTerminate(_ n: Notification) { watcher?.terminate() }
 
-    // Không có menu Edit thì ⌘V không dán được vào ô nhập.
+    // Without an Edit menu, ⌘V does not work in text fields.
     func installEditMenu() {
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
@@ -101,8 +101,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let main = NSMenu()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Đóng cửa sổ", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        appMenu.addItem(withTitle: "Thoát SecretBox", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        appMenu.addItem(withTitle: "Quit SecretBox", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appHolder = NSMenuItem()
         appHolder.submenu = appMenu
         main.addItem(appHolder)
@@ -112,7 +112,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         NSApp.mainMenu = main
     }
 
-    // MARK: theo dõi thư mục
+    // MARK: folder watching
 
     func startWatching() {
         watcher?.terminate()
@@ -138,7 +138,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         p.terminationHandler = { [weak self] dead in
             DispatchQueue.main.async { if self?.watcher === dead { self?.store.running = false } }
         }
-        do { try p.run(); watcher = p; store.running = true } catch { alert("Không chạy được Python", error.localizedDescription) }
+        do { try p.run(); watcher = p; store.running = true } catch { alert("Could not run Python", error.localizedDescription) }
     }
 
     // MARK: menu
@@ -152,48 +152,48 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        _ = add(menu, "Mở SecretBox", #selector(showWindow))
+        _ = add(menu, "Open SecretBox", #selector(showWindow))
         menu.addItem(.separator())
         let result = runTool(["list"])
         let names = result.out.split(separator: "\n").map(String.init)
         if !result.ok {
-            _ = add(menu, "Lỗi: không đọc được danh sách (cần Python 3)", nil)
+            _ = add(menu, "Error: cannot read the list (Python 3 required)", nil)
         } else if names.isEmpty {
-            _ = add(menu, "Chưa có secret nào", nil)
+            _ = add(menu, "No secrets yet", nil)
         } else {
-            _ = add(menu, "Bấm để copy, giữ ⌥ để xóa", nil)
+            _ = add(menu, "Click to copy, hold ⌥ to delete", nil)
         }
         let groups = Dictionary(grouping: names) { name -> String in
-            name.lastIndex(of: "/").map { String(name[..<$0]) } ?? "(khác)"
+            name.lastIndex(of: "/").map { String(name[..<$0]) } ?? "(other)"
         }
         for project in groups.keys.sorted() {
             let sub = NSMenu()
             for name in groups[project]!.sorted() {
                 let key = String(name.split(separator: "/").last!)
                 _ = add(sub, key, #selector(copySecret(_:)), name)
-                let del = add(sub, "Xóa \(key)…", #selector(removeSecret(_:)), name)
+                let del = add(sub, "Delete \(key)…", #selector(removeSecret(_:)), name)
                 del.isAlternate = true
                 del.keyEquivalentModifierMask = .option
             }
             menu.addItem(withTitle: project, action: nil, keyEquivalent: "").submenu = sub
         }
         menu.addItem(.separator())
-        _ = add(menu, "Thêm secret…", #selector(addFromMenu))
-        _ = add(menu, folder == nil ? "Chọn thư mục để tự động lưu…" : "Đổi thư mục theo dõi…",
+        _ = add(menu, "Add Secret…", #selector(addFromMenu))
+        _ = add(menu, folder == nil ? "Choose a Folder to Auto-Save…" : "Change Watched Folder…",
                 #selector(chooseFolder))
         if let dir = folder {
             let running = watcher?.isRunning == true
-            _ = add(menu, "\(running ? "Đang theo dõi" : "ĐÃ DỪNG"): \((dir as NSString).abbreviatingWithTildeInPath)", nil)
+            _ = add(menu, "\(running ? "Watching" : "STOPPED"): \((dir as NSString).abbreviatingWithTildeInPath)", nil)
             if !lastLog.isEmpty { _ = add(menu, String(lastLog.prefix(80)), nil) }
-            _ = add(menu, "Ngừng theo dõi", #selector(stopWatching))
+            _ = add(menu, "Stop Watching", #selector(stopWatching))
         }
         menu.addItem(.separator())
-        let login = add(menu, "Mở khi đăng nhập", #selector(toggleLogin))
+        let login = add(menu, "Open at Login", #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        _ = add(menu, "Thoát SecretBox", #selector(quit))
+        _ = add(menu, "Quit SecretBox", #selector(quit))
     }
 
-    // MARK: thao tác
+    // MARK: actions
 
     func alert(_ title: String, _ text: String) {
         NSApp.activate(ignoringOtherApps: true)
@@ -216,18 +216,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
     func toggleReveal(_ name: String) {
         if store.revealed.removeValue(forKey: name) != nil { return }
         let r = runTool(["get", name])
-        if !r.ok { return alert("Không lấy được secret", r.err) }
+        if !r.ok { return alert("Could not read the secret", r.err) }
         store.revealed[name] = String(r.out.dropLast())
     }
 
     func copy(_ name: String) {
         let r = runTool(["get", name])
-        if !r.ok { return alert("Không lấy được secret", r.err) }
-        let value = String(r.out.dropLast())  // bỏ dấu xuống dòng do print thêm
+        if !r.ok { return alert("Could not read the secret", r.err) }
+        let value = String(r.out.dropLast())  // drop the newline added by print
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(value, forType: .string)
-        // Đánh dấu để các trình quản lý clipboard không lưu lại.
+        // Ask clipboard managers not to keep it.
         board.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         store.copied = name
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -242,13 +242,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
     func remove(_ name: String) {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
-        a.messageText = "Xóa \(name)?"
-        a.informativeText = "Secret bị xóa khỏi Keychain, không khôi phục được. Nếu còn trong file .env đang theo dõi, nó sẽ được lưu lại khi file thay đổi."
-        a.addButton(withTitle: "Hủy")
-        a.addButton(withTitle: "Xóa")
+        a.messageText = "Delete \(name)?"
+        a.informativeText = "The secret is removed from the Keychain and cannot be recovered. If it is still in a watched .env file, it will be saved again when that file changes."
+        a.addButton(withTitle: "Cancel")
+        a.addButton(withTitle: "Delete")
         if a.runModal() == .alertSecondButtonReturn {
             let r = runTool(["rm", name])
-            if !r.ok { alert("Không xóa được", r.err) }
+            if !r.ok { alert("Could not delete", r.err) }
             store.reload()
         }
     }
@@ -256,17 +256,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
     func newFolder() {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
-        a.messageText = "Thư mục mới"
-        a.informativeText = "Dùng chữ không dấu, số, . _ - (dùng / để tạo thư mục con)."
+        a.messageText = "New Folder"
+        a.informativeText = "Use letters, digits, . _ - (use / for subfolders)."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        field.placeholderString = "vd: shop"
+        field.placeholderString = "e.g. shop"
         a.accessoryView = field
-        a.addButton(withTitle: "Tạo")
-        a.addButton(withTitle: "Hủy")
+        a.addButton(withTitle: "Create")
+        a.addButton(withTitle: "Cancel")
         a.window.initialFirstResponder = field
         if a.runModal() != .alertFirstButtonReturn { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-        if !validPath(name) { return alert("Tên thư mục không hợp lệ", "Dùng chữ không dấu, số, . _ - và /") }
+        if !validPath(name) { return alert("Invalid folder name", "Use letters, digits, . _ - and /") }
         if !store.projects.contains(name) { store.folders.append(name) }
         store.selected = name
     }
@@ -279,30 +279,30 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         addSecret(prefix: projectOf(name), editing: name)
     }
 
-    // Dùng chung cho thêm mới (editing = nil) và sửa.
+    // Shared by adding (editing = nil) and editing.
     func addSecret(prefix: String?, editing old: String? = nil) {
         NSApp.activate(ignoringOtherApps: true)
         store.reload()
         var current = ""
         if let old = old {
             let r = runTool(["get", old])
-            if !r.ok { return alert("Không lấy được secret", r.err) }
+            if !r.ok { return alert("Could not read the secret", r.err) }
             current = String(r.out.dropLast())
         }
         let a = NSAlert()
-        a.messageText = old == nil ? "Thêm secret" : "Sửa \(old!)"
-        a.informativeText = "Chọn thư mục có sẵn hoặc gõ tên mới. Dùng chữ không dấu, số, . _ -"
+        a.messageText = old == nil ? "Add Secret" : "Edit \(old!)"
+        a.informativeText = "Pick a folder or type a new one. Use letters, digits, . _ -"
         if old != nil && folder != nil {
-            a.informativeText += "\nNếu secret này lấy từ file .env đang theo dõi, hãy sửa cả file, không thì app sẽ ghi lại giá trị trong file."
+            a.informativeText += "\nIf this secret comes from a watched .env file, edit the file too, or its value will be saved again."
         }
         let dir = NSComboBox(frame: NSRect(x: 0, y: 64, width: 280, height: 26))
-        dir.placeholderString = "thư mục (có thể bỏ trống)"
-        dir.addItems(withObjectValues: store.projects.filter { $0 != "(khác)" })
-        if let p = prefix, p != "(khác)" { dir.stringValue = p }
+        dir.placeholderString = "folder (optional)"
+        dir.addItems(withObjectValues: store.projects.filter { $0 != "(other)" })
+        if let p = prefix, p != "(other)" { dir.stringValue = p }
         let key = NSTextField(frame: NSRect(x: 0, y: 32, width: 280, height: 24))
-        key.placeholderString = "tên, vd: API_KEY"
+        key.placeholderString = "name, e.g. API_KEY"
         let value = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        value.placeholderString = "giá trị"
+        value.placeholderString = "value"
         if let old = old {
             key.stringValue = keyOf(old)
             value.stringValue = current
@@ -313,33 +313,33 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         key.nextKeyView = value
         value.nextKeyView = dir
         a.accessoryView = box
-        a.addButton(withTitle: "Lưu")
-        a.addButton(withTitle: "Hủy")
+        a.addButton(withTitle: "Save")
+        a.addButton(withTitle: "Cancel")
         a.window.initialFirstResponder = dir.stringValue.isEmpty ? dir : key
-        // Nhập sai thì mở lại hộp thoại, giữ nguyên nội dung đã gõ.
+        // Reopen the dialog on invalid input, keeping what was typed.
         while a.runModal() == .alertFirstButtonReturn {
             let folderName = dir.stringValue.trimmingCharacters(in: .whitespaces)
             let keyName = key.stringValue.trimmingCharacters(in: .whitespaces)
             if (!folderName.isEmpty && !validPath(folderName)) || !validPath(keyName) || keyName.contains("/") {
-                alert("Tên không hợp lệ", "Thư mục và tên chỉ dùng chữ không dấu, số, . _ -")
+                alert("Invalid name", "Folder and name may only use letters, digits, . _ -")
                 continue
             }
             let full = folderName.isEmpty ? keyName : "\(folderName)/\(keyName)"
-            // Không âm thầm ghi đè secret đã có.
+            // Never overwrite an existing secret silently.
             if full != old && store.names.contains(full) {
                 let c = NSAlert()
-                c.messageText = "\(full) đã tồn tại. Ghi đè?"
-                c.informativeText = "Giá trị cũ sẽ mất."
-                c.addButton(withTitle: "Hủy")
-                c.addButton(withTitle: "Ghi đè")
+                c.messageText = "\(full) already exists. Overwrite?"
+                c.informativeText = "The old value will be lost."
+                c.addButton(withTitle: "Cancel")
+                c.addButton(withTitle: "Overwrite")
                 if c.runModal() != .alertSecondButtonReturn { continue }
             }
             let r = runTool(["set", full], input: value.stringValue)
-            if !r.ok { alert("Không lưu được", r.err); continue }
-            // Đổi tên hoặc chuyển thư mục: chỉ xóa bản cũ sau khi bản mới đã lưu xong.
+            if !r.ok { alert("Could not save", r.err); continue }
+            // Rename or move: delete the old entry only after the new one is saved.
             if let old = old, old != full {
                 let d = runTool(["rm", old])
-                if !d.ok { alert("Đã lưu \(full) nhưng không xóa được \(old)", d.err) }
+                if !d.ok { alert("Saved \(full) but could not delete \(old)", d.err) }
             }
             store.reload()
             store.selected = folderName.isEmpty ? nil : folderName
@@ -352,7 +352,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.message = "Mọi biến trong các file .env dưới thư mục này sẽ được lưu vào Keychain."
+        panel.message = "Every variable in the .env files under this folder will be saved to the Keychain."
         if panel.runModal() == .OK, let url = panel.url {
             folder = url.path
             lastLog = ""
@@ -370,7 +370,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
             else { try SMAppService.mainApp.register() }
-        } catch { alert("Không đổi được thiết lập", error.localizedDescription) }
+        } catch { alert("Could not change the setting", error.localizedDescription) }
     }
 
     @objc func quit() { NSApp.terminate(nil) }
